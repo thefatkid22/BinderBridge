@@ -14,7 +14,7 @@ import secrets
 import smtplib
 import sqlite3
 import time
-from contextlib import contextmanager
+from contextlib import contextmanager, nullcontext
 from datetime import datetime, timedelta, timezone
 from decimal import Decimal, InvalidOperation, ROUND_HALF_UP
 from email.message import EmailMessage
@@ -498,6 +498,8 @@ def complete_two_factor_login(token, code):
     challenge = two_factor_challenge(token)
     if not challenge:
         raise ValueError("That two-factor login session expired. Please sign in again.")
+    if not rate_limit_allowed("two_factor_login", f"user:{challenge['user_id']}"):
+        raise RateLimitError("Too many two-factor sign-in attempts. Try again shortly.")
     verified, method = verify_user_two_factor(challenge["user_id"], code)
     if not verified:
         raise ValueError("That two-factor code did not match.")
@@ -1060,14 +1062,17 @@ def get_user_by_username(username):
     with db() as conn:
         return conn.execute("SELECT * FROM users WHERE username = ?", (sanitize_text_input(username, max_length=40).strip(),)).fetchone()
 
-def create_user(username, password, display_name, is_admin=None, email="", role=None, registration_status="active"):
+def create_user(username, password, display_name, is_admin=None, email="", role=None, registration_status="active", *, conn=None):
     username = validate_username(username)
     display_name = sanitize_text_input(display_name, max_length=80).strip() or username
     email = validate_email(email)
     created_at = now_iso()
-    with db() as conn:
+    password_hash = hash_password(password)
+    with (db() if conn is None else nullcontext(conn)) as connection:
         if is_admin is None:
-            is_admin = conn.execute("SELECT COUNT(*) AS count FROM users").fetchone()["count"] == 0
+            if not connection.in_transaction:
+                connection.execute("BEGIN IMMEDIATE")
+            is_admin = connection.execute("SELECT 1 FROM users LIMIT 1").fetchone() is None
         if role is None:
             role = ROLE_OWNER if is_admin else ROLE_MEMBER
         role = normalize_user_role(role, is_admin=is_admin)
@@ -1075,13 +1080,13 @@ def create_user(username, password, display_name, is_admin=None, email="", role=
         registration_status = sanitize_text_input(registration_status, max_length=20).strip().lower()
         if registration_status not in ("active", "pending", "denied"):
             registration_status = "active"
-        cursor = conn.execute(
+        cursor = connection.execute(
             """
             INSERT INTO users
                 (username, password_hash, email, display_name, role, registration_status, is_admin, created_at, updated_at)
             VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
             """,
-            (username, hash_password(password), email, display_name, role, registration_status, 1 if is_admin else 0, created_at, created_at),
+            (username, password_hash, email, display_name, role, registration_status, 1 if is_admin else 0, created_at, created_at),
         )
         return cursor.lastrowid
 

@@ -18,7 +18,7 @@ from contextlib import contextmanager
 from datetime import datetime, timedelta, timezone
 from decimal import Decimal, InvalidOperation, ROUND_HALF_UP
 from email.message import EmailMessage
-from urllib.parse import quote
+from urllib.parse import quote, urlsplit
 
 from binderbridge.config import config_bool, config_float, config_int, config_str
 from binderbridge.import_profiles import CSV_IMPORT_PROFILES
@@ -159,6 +159,29 @@ def signed_price_text(value):
 
 def e(value):
     return html.escape("" if value is None else str(value), quote=True)
+
+
+def safe_scryfall_url(value):
+    url = str(value or "").strip()
+    if any(char.isspace() or not char.isprintable() or char == "\\" for char in url):
+        return ""
+    try:
+        parsed = urlsplit(url)
+    except ValueError:
+        return ""
+    if parsed.scheme == "https" and parsed.netloc.lower() in (
+        "scryfall.com", "www.scryfall.com", "scryfall.com:443", "www.scryfall.com:443"
+    ):
+        return url
+    return ""
+
+
+def render_scryfall_link(value, label="Scryfall", css_class=""):
+    url = safe_scryfall_url(value)
+    if not url:
+        return ""
+    class_attr = f' class="{e(css_class)}"' if css_class else ""
+    return f'<a{class_attr} href="{e(url)}" target="_blank" rel="noreferrer">{e(label)}</a>'
 
 def selected(current, expected):
     return " selected" if current == expected else ""
@@ -622,6 +645,8 @@ __all__ = [
     'signed_money',
     'signed_price_text',
     'e',
+    'safe_scryfall_url',
+    'render_scryfall_link',
     'selected',
     'checked',
     'form_public_flag',

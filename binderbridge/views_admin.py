@@ -163,6 +163,19 @@ def render_admin(user, notice=None, status="info", invite_result=None, recovery_
     auto_next_label = "Paused" if not auto_backup["enabled"] else "Due now" if auto_next == "due" else auto_next[:16].replace("T", " ") if auto_next else "Not scheduled"
     auto_success_label = auto_backup["last_success"][:16].replace("T", " ") if auto_backup["last_success"] else "Never"
     auto_error = f'<p class="notice error compact">{e(auto_backup["last_error"])}</p>' if auto_backup["last_error"] else ""
+    restore_form = ""
+    if user_role(user) == ROLE_OWNER:
+        restore_form = """
+                <form class="backup-action-card" method="post" action="/admin/backups/restore" enctype="multipart/form-data">
+                    <strong>Restore backup</strong>
+                    <span class="subtle">Accepts BinderBridge backup zips or SQLite database files.</span>
+                    <input required type="file" name="backup_file" accept=".zip,.sqlite3,.sqlite,.db,application/zip">
+                    <label>Confirm restore
+                        <input required name="confirmation" placeholder="Type RESTORE">
+                    </label>
+                    <button class="button danger" type="submit" data-confirm="Restore this backup? Current data will be replaced after a safety backup is created.">Restore backup</button>
+                </form>
+        """
     backup_rows = "".join(
         f"""
         <li>
@@ -396,15 +409,7 @@ def render_admin(user, notice=None, status="info", invite_result=None, recovery_
                     <span class="subtle">Creates an automatic backup and applies retention cleanup.</span>
                     <button class="button secondary" type="submit">Run now</button>
                 </form>
-                <form class="backup-action-card" method="post" action="/admin/backups/restore" enctype="multipart/form-data">
-                    <strong>Restore backup</strong>
-                    <span class="subtle">Accepts BinderBridge backup zips or SQLite database files.</span>
-                    <input required type="file" name="backup_file" accept=".zip,.sqlite3,.sqlite,.db,application/zip">
-                    <label>Confirm restore
-                        <input required name="confirmation" placeholder="Type RESTORE">
-                    </label>
-                <button class="button danger" type="submit" data-confirm="Restore this backup? Current data will be replaced after a safety backup is created.">Restore backup</button>
-                </form>
+                {restore_form}
             </div>
             <div class="panel-heading with-gap">
                 <h2>Recent backups</h2>

@@ -1658,7 +1658,7 @@ def render_browse_row(user, item):
     thumb = f'<img class="card-thumb" src="{e(item["image_url"])}" alt="">' if item["image_url"] else '<span class="card-thumb placeholder"></span>'
     type_line = f'<span class="subtle">{e(item["type_line"])}</span>' if item["type_line"] else f'<span class="subtle">{e(item["collector_number"])}</span>'
     price = visible_price_pill(user, item, item)
-    scryfall_link = f'<a class="subtle" href="{e(item["scryfall_uri"])}" target="_blank" rel="noreferrer">Scryfall</a>' if item["scryfall_uri"] else ""
+    scryfall_link = render_scryfall_link(item["scryfall_uri"], css_class="subtle")
     photo_preview = render_browse_photo_preview(item)
     trade_form = f"""
     <form class="inline-trade-form" method="get" action="/trades/new">
@@ -1761,7 +1761,7 @@ def render_collection_row(
     thumb = f'<img class="card-thumb" src="{e(item["image_url"])}" alt="">' if item["image_url"] else '<span class="card-thumb placeholder"></span>'
     type_line = f'<span class="subtle">{e(item["type_line"])}</span>' if item["type_line"] else f'<span class="subtle">{e(item["collector_number"])}</span>'
     price = price_pill(item)
-    scryfall_link = f'<a class="subtle" href="{e(item["scryfall_uri"])}" target="_blank" rel="noreferrer">Scryfall</a>' if item["scryfall_uri"] else ""
+    scryfall_link = render_scryfall_link(item["scryfall_uri"], css_class="subtle")
     return f"""
     <tr>
         {select_cell}
@@ -1948,11 +1948,7 @@ def render_shared_collection_card(link, token):
         else '<span class="card-thumb placeholder"></span>'
     )
     photos = render_shared_photo_gallery(item["id"], token) if show_photos else ""
-    scryfall_link = (
-        f'<a href="{e(item["scryfall_uri"])}" target="_blank" rel="noreferrer">Open on Scryfall</a>'
-        if item.get("scryfall_uri")
-        else ""
-    )
+    scryfall_link = render_scryfall_link(item.get("scryfall_uri"), "Open on Scryfall")
     trade_quantity = int(item.get("quantity_for_trade") or 0)
     availability = f"{trade_quantity} available for trade" if trade_quantity else "Not currently listed for trade"
     content = f"""

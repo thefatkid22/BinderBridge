@@ -1,6 +1,7 @@
 """API idempotency coverage for Android offline-write replay."""
 
 from http import HTTPStatus
+from unittest.mock import patch
 
 from binderbridge.api_idempotency import (
     begin_idempotent_request,
@@ -83,6 +84,20 @@ class ApiIdempotencyTests(BinderBridgeTestCase):
             {},
         )
         return request
+
+    def test_throttled_write_leaves_key_available_for_retry(self):
+        request = IdempotentApiRequest(
+            self.token, "POST", "/api/v1/collection", self.collection_payload(), "throttled-key"
+        )
+        with patch.object(app, "rate_limit_allowed", return_value=False):
+            self.dispatch(request)
+
+        self.assertEqual(request.response_status, HTTPStatus.TOO_MANY_REQUESTS)
+        self.assertEqual(app.row("SELECT COUNT(*) AS count FROM api_idempotency_keys")["count"], 0)
+        retry = IdempotentApiRequest(
+            self.token, "POST", "/api/v1/collection", self.collection_payload(), "throttled-key"
+        )
+        self.assertEqual(self.dispatch(retry).response_status, HTTPStatus.CREATED)
 
     def test_response_loss_replays_original_response_without_duplicate_write(self):
         key = "android-write-550e8400-e29b-41d4-a716-446655440000"

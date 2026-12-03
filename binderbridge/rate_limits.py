@@ -17,6 +17,7 @@ def _bucket_config(key, default_limit, default_window):
 
 RATE_LIMITS = {
     "login": _bucket_config("login", 10, 15 * 60),
+    "two_factor_login": _bucket_config("two_factor_login", 10, 5 * 60),
     "register": _bucket_config("register", 5, 60 * 60),
     "password_recovery": _bucket_config("password_recovery", 5, 60 * 60),
     "password_reset": _bucket_config("password_reset", 10, 15 * 60),

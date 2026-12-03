@@ -758,11 +758,7 @@ def render_shared_want_card(link, token):
     budget_cap = normalize_price_usd(want.get("budget_cap_usd", ""))
     preferred_printing = want.get("preferred_printing_notes", "")
     notes = want.get("notes", "")
-    scryfall_link = (
-        f'<a href="{e(want["scryfall_uri"])}" target="_blank" rel="noreferrer">Open on Scryfall</a>'
-        if want.get("scryfall_uri")
-        else ""
-    )
+    scryfall_link = render_scryfall_link(want.get("scryfall_uri"), "Open on Scryfall")
     content = f"""
     <section class="section-heading shared-want-heading">
         <div><p class="eyebrow">Wanted by {e(link["owner_name"])}</p><h1>{e(want["card_name"])}</h1></div>
@@ -898,7 +894,7 @@ def render_want_card(
             <span class="muted compact">No active user has this marked for trade yet.</span>
         </div>
         """
-    scryfall_link = f'<a href="{e(want["scryfall_uri"])}" target="_blank" rel="noreferrer">Scryfall</a>' if want["scryfall_uri"] else ""
+    scryfall_link = render_scryfall_link(want["scryfall_uri"])
     notes = f'<p class="muted compact">{e(want["notes"])}</p>' if want["notes"] else ""
     share_action = (
         f'<a class="button secondary small" href="/wants/{want["id"]}/edit#want-share-links-{want["id"]}">Manage link</a>'

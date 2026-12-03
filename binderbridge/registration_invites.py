@@ -3,13 +3,15 @@
 The app facade injects shared helpers/constants into this module at import time.
 """
 
+from contextlib import nullcontext
+
+
 def invite_only_registration_enabled():
     return get_setting(INVITE_ONLY_REGISTRATION_KEY, "0") == "1"
 
 
 def registration_requires_invite():
-    user_count = row("SELECT COUNT(*) AS count FROM users")["count"]
-    return bool(user_count and invite_only_registration_enabled())
+    return bool(row("SELECT 1 FROM users LIMIT 1") and invite_only_registration_enabled())
 
 
 def set_invite_only_registration(enabled):
@@ -180,10 +182,12 @@ def revoke_registration_invite(admin_user_id, invite_id):
             raise ValueError("Invite not found.")
         if invite["status"] != "pending":
             raise ValueError("Only pending invites can be revoked.")
-        conn.execute(
-            "UPDATE registration_invites SET status = 'revoked', updated_at = ? WHERE id = ?",
+        changed = conn.execute(
+            "UPDATE registration_invites SET status = 'revoked', updated_at = ? WHERE id = ? AND status = 'pending'",
             (timestamp, invite_id),
         )
+        if changed.rowcount != 1:
+            raise ValueError("Only pending invites can be revoked.")
         log_admin_action(
             admin_user_id,
             "invite_revoked",
@@ -220,27 +224,22 @@ def delete_registration_invite(admin_user_id, invite_id):
     return True
 
 
-def accept_registration_invite(token, user_id):
+def accept_registration_invite(token, user_id, *, conn=None):
     token_hash = registration_invite_token_hash(token)
     if not token_hash:
         raise ValueError("Invite token is required.")
     timestamp = now_iso()
-    with db() as conn:
-        expire_registration_invites(conn)
-        invite = conn.execute(
-            "SELECT * FROM registration_invites WHERE token_hash = ?",
-            (token_hash,),
-        ).fetchone()
-        if not invite or invite["status"] != "pending":
-            raise ValueError("Invite is no longer available.")
-        conn.execute(
+    with (db() if conn is None else nullcontext(conn)) as connection:
+        cursor = connection.execute(
             """
             UPDATE registration_invites
             SET status = 'accepted', accepted_by_user_id = ?, accepted_at = ?, updated_at = ?
-            WHERE id = ?
+            WHERE token_hash = ? AND status = 'pending' AND expires_at > ?
             """,
-            (user_id, timestamp, timestamp, invite["id"]),
+            (user_id, timestamp, timestamp, token_hash, timestamp),
         )
+        if cursor.rowcount != 1:
+            raise ValueError("Invite is no longer available.")
     return True
 
 __all__ = [

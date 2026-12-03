@@ -5,6 +5,7 @@ import hmac
 import ipaddress
 import json
 import secrets
+from contextlib import nullcontext
 
 
 REGISTRATION_APPROVAL_MODE_KEY = "registration_approval_mode"
@@ -253,14 +254,14 @@ def registration_status_for_new_account(user_count_before, risk_score):
     return REGISTRATION_STATUS_ACTIVE
 
 
-def record_registration_attempt(user_id, username, display_name, email, invite, request_ip, user_agent, assessment, status):
+def record_registration_attempt(user_id, username, display_name, email, invite, request_ip, user_agent, assessment, status, *, conn=None):
     status = sanitize_text_input(status, max_length=40).strip().lower() or REGISTRATION_STATUS_ACTIVE
     if status not in REGISTRATION_STATUSES:
         status = REGISTRATION_STATUS_ACTIVE
     signals = assessment.get("signals") or {}
     timestamp = now_iso()
-    with db() as conn:
-        cursor = conn.execute(
+    with (db() if conn is None else nullcontext(conn)) as connection:
+        cursor = connection.execute(
             """
             INSERT INTO registration_attempts
                 (user_id, invite_id, inviter_user_id, username, display_name, email_domain,

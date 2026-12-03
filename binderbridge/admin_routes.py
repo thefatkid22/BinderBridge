@@ -2,13 +2,7 @@
 
 
 def admin_request_ip(self):
-    forwarded = self.headers.get("X-Forwarded-For", "").split(",", 1)[0].strip()
-    if forwarded:
-        return forwarded
-    try:
-        return self.client_address[0]
-    except (AttributeError, TypeError, IndexError):
-        return ""
+    return self.client_ip()
 
 
 def admin_user_agent(self):
@@ -719,7 +713,7 @@ def admin_backup_run(self, user):
 
 
 def admin_backup_restore(self, user):
-    if not require_capability(user, CAP_MANAGE_BACKUPS):
+    if user_role(user) != ROLE_OWNER:
         return self.not_found(user)
     fields, files = self.read_multipart_form()
     confirmation = fields.get("confirmation", [""])[0].strip()
@@ -951,8 +945,11 @@ def admin_user_action(self, user, path):
                 user["id"],
                 target_user_id,
                 form.get("current_password", [""])[0],
-                self.public_base_url(),
+                configured_public_base_url(),
             )
+            if recovery_result["link"].startswith("/"):
+                manual_origin = password_recovery_origin(self.public_base_url())
+                recovery_result["link"] = f"{manual_origin}{recovery_result['link']}"
             notice = (
                 "Password recovery link emailed and active sessions cleared."
                 if recovery_result["sent"]
