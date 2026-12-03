@@ -1113,6 +1113,7 @@ __all__ = [
     "trusted_status_details",
     "admin_set_user_trust",
     "e",
+    "render_scryfall_link",
     "selected",
     "checked",
     "form_public_flag",

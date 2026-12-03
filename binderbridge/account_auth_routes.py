@@ -34,6 +34,8 @@ def login(self, method, user):
         return self.redirect("/")
     if method == "GET":
         return self.html(render_login())
+    if method != "POST":
+        return self.redirect("/login")
     form = self.read_form()
     username = form.get("username", [""])[0].strip()
     password = form.get("password", [""])[0]
@@ -66,6 +68,8 @@ def login_two_factor(self, method, user):
     challenge_token = form.get("challenge_token", [""])[0]
     try:
         verified_user, method_used = complete_two_factor_login(challenge_token, form.get("two_factor_code", [""])[0])
+    except RateLimitError:
+        raise
     except ValueError as exc:
         return self.html(render_two_factor_login(challenge_token, notice=str(exc), status="error"), HTTPStatus.UNAUTHORIZED)
     token, expires_at = create_session(verified_user["id"])
@@ -140,6 +144,8 @@ def register(self, method, user, query=None):
             notice = "That invite link is invalid, expired, or already used."
             status = "error"
         return self.html(render_register(invite_token=invite_token, invite=invite, invite_required=invite_required, notice=notice, status=status))
+    if method != "POST":
+        return self.redirect("/register")
     form = self.read_form()
     self.enforce_rate_limit(
         "register",
@@ -169,7 +175,6 @@ def register(self, method, user, query=None):
         return self.html(render_register(invite_token=invite_token, invite=invite, invite_required=invite_required, notice=str(exc), status="error"), HTTPStatus.BAD_REQUEST)
     if len(password) < 8:
         return self.html(render_register(invite_token=invite_token, invite=invite, invite_required=invite_required, notice="Password must be at least 8 characters.", status="error"), HTTPStatus.BAD_REQUEST)
-    user_count_before = row("SELECT COUNT(*) AS count FROM users")["count"]
     assessment = registration_risk_assessment(
         username,
         display_name or username,
@@ -178,28 +183,36 @@ def register(self, method, user, query=None):
         self.client_ip(),
         self.headers.get("User-Agent", ""),
     )
-    registration_status = registration_status_for_new_account(user_count_before, assessment["score"])
     try:
-        user_id = create_user(
-            username,
-            password,
-            display_name or username,
-            email=email,
-            registration_status=registration_status,
-        )
-        record_registration_attempt(
-            user_id,
-            username,
-            display_name or username,
-            email,
-            invite,
-            self.client_ip(),
-            self.headers.get("User-Agent", ""),
-            assessment,
-            registration_status,
-        )
-        if invite:
-            accept_registration_invite(invite_token, user_id)
+        with db() as conn:
+            conn.execute("BEGIN IMMEDIATE")
+            user_count_before = conn.execute("SELECT COUNT(*) AS count FROM users").fetchone()["count"]
+            invite_required = bool(user_count_before and invite_only_registration_enabled())
+            if invite_required and not invite:
+                raise ValueError("Registration is invite-only. Use a valid invite link.")
+            registration_status = registration_status_for_new_account(user_count_before, assessment["score"])
+            user_id = create_user(
+                username,
+                password,
+                display_name or username,
+                email=email,
+                registration_status=registration_status,
+                conn=conn,
+            )
+            if invite:
+                accept_registration_invite(invite_token, user_id, conn=conn)
+            record_registration_attempt(
+                user_id,
+                username,
+                display_name or username,
+                email,
+                invite,
+                self.client_ip(),
+                self.headers.get("User-Agent", ""),
+                assessment,
+                registration_status,
+                conn=conn,
+            )
     except sqlite3.IntegrityError:
         return self.html(render_register(invite_token=invite_token, invite=invite, invite_required=invite_required, notice="That username is already taken.", status="error"), HTTPStatus.CONFLICT)
     except ValueError as exc:
@@ -229,11 +242,12 @@ def password_recovery(self, method, user):
         self.rate_limit_key("password-recovery"),
         "Too many recovery requests. Try again later.",
     )
-    request_password_recovery(identifier, self.public_base_url())
+    base_url = password_recovery_origin(configured_public_base_url())
+    request_password_recovery(identifier, base_url)
     notice = (
         "If an account matches, a one-time password reset link has been emailed. "
         "If email delivery is unavailable, an administrator has been notified."
-        if email_delivery_configured()
+        if base_url and email_delivery_configured()
         else "If an account matches, an administrator has been notified and can provide a one-time password reset link."
     )
     return self.html(render_password_recovery(notice=notice))

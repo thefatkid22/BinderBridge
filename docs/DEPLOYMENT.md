@@ -97,7 +97,7 @@ Two-container mode is still recommended for normal self-hosted use because worke
 
 ## Reverse Proxy And HTTPS
 
-Put BinderBridge behind a reverse proxy for internet-facing installs. The app listens on plain HTTP inside the container; the proxy should terminate HTTPS.
+Put BinderBridge behind a reverse proxy for internet-facing installs. The app listens on plain HTTP inside the container and the proxy terminates HTTPS. For a proxy on the Compose host, set `BINDERBRIDGE_PUBLISHED_PORT=127.0.0.1:8000` to keep the app port on loopback.
 
 Minimal Nginx location example:
 
@@ -106,12 +106,20 @@ location / {
     proxy_pass http://127.0.0.1:8000;
     proxy_http_version 1.1;
     proxy_set_header Host $host;
-    proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+    proxy_set_header X-Forwarded-For $remote_addr;
     proxy_set_header X-Forwarded-Proto $scheme;
 }
 ```
 
 Set `BINDERBRIDGE_PUBLIC_BASE_URL` to the HTTPS URL served by the proxy. This is especially important for invite links, password recovery, passkeys, webhook payload URLs, and the browser session cookie: an HTTPS public URL automatically enables its `Secure` attribute. `BINDERBRIDGE_SESSION_COOKIE_SECURE=true` can force that attribute for an HTTPS deployment whose public URL is supplied another way. Do not force it for direct local HTTP testing, because browsers will correctly refuse to send a Secure cookie over HTTP.
+
+Password recovery emails require a configured public URL. With SMTP or the public URL unset, members can request recovery and a site administrator can share a one-time link manually.
+
+Use the configured public URL for sign-in and registration in browsers that omit the `Sec-Fetch-Site` header. BinderBridge checks the request origin against that URL in those browsers.
+
+Enable `BINDERBRIDGE_TRUST_PROXY_HEADERS` only when callers must go through a trusted proxy that replaces the incoming forwarding headers. If the proxy records access logs, redact password-reset and invite query parameters and private share paths there as well.
+
+Deck URL imports and public-only webhook deliveries connect directly so BinderBridge can enforce its destination policy on the address used for each connection.
 
 ## Backups And Restore Drills
 
@@ -120,6 +128,7 @@ Use the in-app backup tools first:
 - Manual backups: `Admin -> Backup and restore`
 - Automatic backups: enabled by default
 - Backup retention: configurable from the same admin area
+- Backup restore: available to Site Owners
 - Integrity checks: available from `Admin -> Maintenance Health`
 
 Backups are stored under the `/data` volume. A good operating rhythm is:

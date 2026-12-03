@@ -2,10 +2,8 @@
 
 import hashlib
 import hmac
-import ipaddress
 import json
 import secrets
-import socket
 import threading
 import time
 from datetime import datetime, timedelta, timezone
@@ -23,7 +21,7 @@ from binderbridge.api_idempotency import (
     finalize_idempotent_request,
     idempotency_key_from_headers,
 )
-from binderbridge.formatting import TRADE_STATUS_LABELS
+from binderbridge.formatting import TRADE_STATUS_LABELS, safe_scryfall_url
 from binderbridge.groups import (
     add_collection_item_to_group,
     collection_group_item_count,
@@ -40,6 +38,7 @@ from binderbridge.groups import (
     user_group,
 )
 from binderbridge.privacy import can_view_collection_values
+from binderbridge.public_http import build_public_http_opener, public_http_host_is_blocked
 from binderbridge.trade_queries import (
     trade_comment_rows,
     trade_count_for_user,
@@ -382,30 +381,7 @@ def normalize_webhook_events(values):
 
 
 def webhook_host_is_blocked(host, resolve=False):
-    if ALLOW_PRIVATE_WEBHOOKS:
-        return False
-    clean_host = str(host or "").strip().strip("[]").lower()
-    if not clean_host or clean_host == "localhost" or clean_host.endswith((".localhost", ".local")):
-        return True
-    addresses = []
-    try:
-        addresses.append(ipaddress.ip_address(clean_host.split("%", 1)[0]))
-    except ValueError:
-        if not resolve:
-            return False
-        try:
-            resolved = socket.getaddrinfo(clean_host, None, type=socket.SOCK_STREAM)
-        except OSError as exc:
-            raise ValueError("Webhook host could not be resolved.") from exc
-        for item in resolved:
-            address_text = str(item[4][0]).split("%", 1)[0]
-            try:
-                addresses.append(ipaddress.ip_address(address_text))
-            except ValueError:
-                continue
-        if not addresses:
-            raise ValueError("Webhook host did not resolve to an IP address.")
-    return any(not address.is_global for address in addresses)
+    return not ALLOW_PRIVATE_WEBHOOKS and public_http_host_is_blocked(host, resolve=resolve)
 
 
 def validate_webhook_url(url, resolve=False):
@@ -424,7 +400,7 @@ def validate_webhook_url(url, resolve=False):
 
 class SafeWebhookRedirectHandler(HTTPRedirectHandler):
     def redirect_request(self, req, fp, code, msg, headers, newurl):
-        validate_webhook_url(newurl, resolve=True)
+        validate_webhook_url(newurl)
         return super().redirect_request(req, fp, code, msg, headers, newurl)
 
 
@@ -553,7 +529,7 @@ def queue_notification_webhooks(user_id, notification_id, kind, title, body="", 
 def send_webhook_http_request(endpoint, delivery):
     payload = row_value(delivery, "payload_json", "{}").encode("utf-8")
     signature = hmac.new(str(row_value(endpoint, "secret", "")).encode("utf-8"), payload, hashlib.sha256).hexdigest()
-    endpoint_url = validate_webhook_url(row_value(endpoint, "url", ""), resolve=True)
+    endpoint_url = validate_webhook_url(row_value(endpoint, "url", ""))
     request = Request(
         endpoint_url,
         data=payload,
@@ -566,7 +542,11 @@ def send_webhook_http_request(endpoint, delivery):
         },
         method="POST",
     )
-    opener = build_opener(SafeWebhookRedirectHandler())
+    redirect_handler = SafeWebhookRedirectHandler()
+    opener = (
+        build_opener(redirect_handler) if ALLOW_PRIVATE_WEBHOOKS
+        else build_public_http_opener(redirect_handler)
+    )
     with opener.open(request, timeout=WEBHOOK_TIMEOUT_SECONDS) as response:
         response_body = response.read(500).decode("utf-8", errors="replace")
         return response.status, response_body
@@ -953,6 +933,7 @@ def api_collection_item_dict(item, viewer=None, price_basis=None):
     basis = price_basis or row_value(viewer, "preferred_price_source", "scryfall")
     priced = apply_price_basis(item, basis)
     data = api_row_dict(priced, COLLECTION_API_FIELDS)
+    data["scryfall_uri"] = safe_scryfall_url(data["scryfall_uri"])
     data["price_usd"] = row_value(priced, "display_price_usd", "")
     data["price_source"] = row_value(priced, "display_price_source", "")
     data["requested_price_basis"] = row_value(
@@ -971,6 +952,7 @@ def api_want_item_dict(item, viewer=None, price_basis=None):
     basis = price_basis or row_value(viewer, "preferred_price_source", "scryfall")
     priced = apply_price_basis(item, basis)
     data = api_row_dict(priced, WANT_API_FIELDS)
+    data["scryfall_uri"] = safe_scryfall_url(data["scryfall_uri"])
     data["price_usd"] = row_value(priced, "display_price_usd", "")
     data["price_source"] = row_value(priced, "display_price_source", "")
     data["requested_price_basis"] = row_value(
@@ -1454,6 +1436,8 @@ def api_android_two_factor_login(self):
         return self.api_error("Too many sign-in attempts. Try again shortly.", HTTPStatus.TOO_MANY_REQUESTS)
     try:
         user, method_used = complete_two_factor_login(challenge_token, payload.get("two_factor_code", ""))
+    except RateLimitError as exc:
+        return self.api_error(str(exc), HTTPStatus.TOO_MANY_REQUESTS)
     except ValueError as exc:
         return self.api_error(str(exc), HTTPStatus.UNAUTHORIZED)
     return self.api_android_login_token(user, payload.get("device_name", ""), method_used)
@@ -3041,10 +3025,10 @@ def api_dispatch(self, method, path, query):
         return self.api_error("This account is read-only.", HTTPStatus.FORBIDDEN)
     if required_scope == "read" and not rate_limit_allowed("api_read", f"user:{user['id']}"):
         return self.api_error("Too many API read requests. Try again shortly.", HTTPStatus.TOO_MANY_REQUESTS)
-    if required_scope == "write" and self.api_prepare_idempotency(user, method, path):
-        return None
     if required_scope == "write" and not rate_limit_allowed("api_write", f"user:{user['id']}"):
         return self.api_error("Too many API write requests. Try again shortly.", HTTPStatus.TOO_MANY_REQUESTS)
+    if required_scope == "write" and self.api_prepare_idempotency(user, method, path):
+        return None
     try:
         if path == "/api/v1/me" and method == "GET":
             return self.api_json({

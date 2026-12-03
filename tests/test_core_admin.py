@@ -93,7 +93,7 @@ class CoreAdminTests(BinderBridgeTestCase):
             self.assertEqual(app.App.client_ip(DummyRequest()), "192.0.2.44")
 
             app.TRUST_PROXY_HEADERS = True
-            self.assertEqual(app.App.client_ip(DummyRequest()), "203.0.113.9")
+            self.assertEqual(app.App.client_ip(DummyRequest()), "10.0.0.2")
         finally:
             app.TRUST_PROXY_HEADERS = original
 

@@ -87,7 +87,7 @@ def begin_idempotent_request(user_id, key, method, path, payload):
             """,
             (int(user_id), key_hash),
         ).fetchone()
-        if found:
+        if found and found["response_status"] != 429:
             if (
                 found["method"] != clean_method
                 or found["path"] != clean_path
@@ -108,6 +108,7 @@ def begin_idempotent_request(user_id, key, method, path, payload):
                 }
             if found["updated_at"] > stale_before:
                 return {"state": "processing"}
+        if found:
             conn.execute(
                 "DELETE FROM api_idempotency_keys WHERE user_id = ? AND key_hash = ?",
                 (int(user_id), key_hash),
@@ -153,7 +154,7 @@ def finalize_idempotent_request(context, payload, status):
     key_hash = str(context["key_hash"])
     request_hash = str(context["request_hash"])
     with db() as conn:
-        if status_code >= 500:
+        if status_code == 429 or status_code >= 500:
             conn.execute(
                 """
                 DELETE FROM api_idempotency_keys

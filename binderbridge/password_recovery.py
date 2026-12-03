@@ -15,6 +15,13 @@ def password_reset_url(token, base_url=""):
     return f"{base}{path}" if base else path
 
 
+def password_recovery_origin(base_url):
+    try:
+        return normalize_public_base_url(base_url)
+    except ValueError:
+        return ""
+
+
 def password_recovery_user(identifier):
     clean_identifier = sanitize_text_input(identifier, max_length=254).strip()
     if not clean_identifier:
@@ -196,7 +203,8 @@ def request_password_recovery(identifier, base_url=""):
     result = {"matched": bool(user), "delivery": "none", "sent": False}
     if not user:
         return result
-    if email_delivery_configured() and row_value(user, "email", ""):
+    base_url = password_recovery_origin(base_url)
+    if base_url and email_delivery_configured() and row_value(user, "email", ""):
         reset = create_password_reset_token(user["id"], base_url, delivery_method="email")
         sent, message = send_password_recovery_email(user, reset["link"])
         if sent:
@@ -278,6 +286,7 @@ def complete_password_reset(token, new_password, confirm_password):
 __all__ = [
     "password_reset_token_hash",
     "password_reset_url",
+    "password_recovery_origin",
     "password_recovery_user",
     "expire_password_reset_tokens",
     "create_password_reset_token",

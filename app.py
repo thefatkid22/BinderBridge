@@ -240,6 +240,16 @@ def write_log_message(message, stream=None):
             buffer.flush()
 
 
+def access_log_path(request_target):
+    try:
+        path = urlparse(request_target).path
+    except ValueError:
+        return "-"
+    if path.startswith("/share/"):
+        return "/share/[redacted]"
+    return path or "-"
+
+
 def sanitize_form_values(form):
     sanitized = {}
     for key, values in dict(form or {}).items():
@@ -430,7 +440,7 @@ def render_scryfall_preview(item):
     if not (item.get("scryfall_id") or item.get("image_url") or item.get("type_line")):
         return ""
     image = f'<img class="lookup-preview-image" src="{e(item["image_url"])}" alt="">' if item.get("image_url") else '<span class="lookup-preview-image placeholder"></span>'
-    scryfall_link = f'<a href="{e(item["scryfall_uri"])}" target="_blank" rel="noreferrer">Open on Scryfall</a>' if item.get("scryfall_uri") else ""
+    scryfall_link = render_scryfall_link(item.get("scryfall_uri"), "Open on Scryfall")
     return f"""
     <div class="lookup-preview span-2">
         {image}
@@ -497,6 +507,9 @@ class App(BaseHTTPRequestHandler):
             query = sanitize_form_values(parse_qs(parsed.query, keep_blank_values=True, max_num_fields=MAX_FORM_FIELDS))
             user = self.current_user()
             self._csrf_required = bool(user and method == "POST" and not path.startswith("/api/"))
+            if method == "POST" and path in ("/login", "/login/2fa", "/login/passkey", "/register"):
+                if not self.browser_auth_request_allowed():
+                    raise CsrfError("Open the sign-in or registration page and try again.")
             if path.startswith("/static/"):
                 return self.static_file(path)
             if path.startswith("/api/"):
@@ -858,9 +871,14 @@ class App(BaseHTTPRequestHandler):
 
     def client_ip(self):
         if TRUST_PROXY_HEADERS:
-            forwarded = self.headers.get("X-Forwarded-For", "").split(",", 1)[0].strip()
-            if forwarded:
-                return forwarded
+            forwarded = self.headers.get_all("X-Forwarded-For", []) if hasattr(self.headers, "get_all") else []
+            header = forwarded[-1] if forwarded else self.headers.get("X-Forwarded-For", "")
+            address = header.rsplit(",", 1)[-1].strip()
+            if address and "%" not in address:
+                try:
+                    return str(ipaddress.ip_address(address))
+                except ValueError:
+                    pass
         try:
             return self.client_address[0]
         except (AttributeError, TypeError, IndexError):
@@ -872,6 +890,27 @@ class App(BaseHTTPRequestHandler):
     def enforce_rate_limit(self, bucket, key=None, message="Too many requests. Try again shortly."):
         if not rate_limit_allowed(bucket, key if key is not None else self.rate_limit_key(bucket)):
             raise RateLimitError(message)
+
+    def browser_auth_request_allowed(self):
+        fetch_site = self.headers.get("Sec-Fetch-Site", "")
+        if fetch_site:
+            return fetch_site == "same-origin"
+        source = self.headers.get("Origin") or self.headers.get("Referer", "")
+        try:
+            source_url = urlparse(source)
+            public_url = urlparse(self.public_base_url())
+            default_port = {"http": 80, "https": 443}
+            return (
+                source_url.scheme in default_port
+                and source_url.scheme == public_url.scheme
+                and bool(source_url.hostname)
+                and source_url.hostname == public_url.hostname
+                and source_url.username is None
+                and (source_url.port or default_port[source_url.scheme])
+                == (public_url.port or default_port[public_url.scheme])
+            )
+        except ValueError:
+            return False
 
     def validate_csrf_form(self, form):
         if not getattr(self, "_csrf_required", False):
@@ -1086,6 +1125,15 @@ class App(BaseHTTPRequestHandler):
         </section>
         """
         self.html(render_layout(user, "Error", content, notice="The app hit an unexpected error.", status="error"), HTTPStatus.INTERNAL_SERVER_ERROR)
+
+    def log_request(self, code="-", size="-"):
+        self.log_message(
+            '"%s %s" %s %s',
+            self.command or "-",
+            access_log_path(getattr(self, "path", "")),
+            code,
+            size,
+        )
 
     def log_message(self, format, *args):
         write_log_message(f"{self.address_string()} - {format % args}")

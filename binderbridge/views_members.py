@@ -179,7 +179,7 @@ def public_profile_stats(member_id, viewer=None):
 
 def render_public_trade_card(user, member, item):
     thumb = f'<img class="card-thumb" src="{e(item["image_url"])}" alt="">' if item["image_url"] else '<span class="card-thumb placeholder"></span>'
-    scryfall_link = f'<a class="subtle" href="{e(item["scryfall_uri"])}" target="_blank" rel="noreferrer">Scryfall</a>' if item["scryfall_uri"] else ""
+    scryfall_link = render_scryfall_link(item["scryfall_uri"], css_class="subtle")
     type_line = f'<span class="subtle">{e(item["type_line"])}</span>' if item["type_line"] else ""
     return f"""
     <article class="public-card-row">
@@ -216,7 +216,7 @@ def render_public_trade_card(user, member, item):
 
 
 def render_public_want_profile_item(user, member, want):
-    scryfall_link = f'<a href="{e(want["scryfall_uri"])}" target="_blank" rel="noreferrer">Scryfall</a>' if want["scryfall_uri"] else ""
+    scryfall_link = render_scryfall_link(want["scryfall_uri"])
     budget_cap = normalize_price_usd(row_value(want, "budget_cap_usd", ""))
     printing_note = row_value(want, "preferred_printing_notes", "")
     preference_parts = [

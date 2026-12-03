@@ -179,7 +179,7 @@ Automatic backups are enabled by default while the app is running. Admins can ch
 
 By default, BinderBridge creates an automatic backup every 24 hours and keeps the newest 14 automatic backups for up to 30 days. If an automatic backup fails, admins receive an in-app notification.
 
-Restoring accepts BinderBridge backup zips or raw SQLite database files. BinderBridge verifies the uploaded database, creates a pre-restore safety backup under `data/backups`, restores with SQLite's backup API, and then runs migrations so older backups can catch up to the current schema.
+Site Owners can restore BinderBridge backup zips or raw SQLite database files. BinderBridge verifies the uploaded database, creates a pre-restore safety backup under `data/backups`, restores with SQLite's backup API, and then runs migrations so older backups can catch up to the current schema.
 
 ## Data Retention
 
@@ -563,7 +563,7 @@ Supported environment variables:
 - `BINDERBRIDGE_RATE_LIMIT_PERSISTENT`: store rate-limit events in SQLite so limits survive restarts and are shared by app processes using the same database, default enabled
 - `BINDERBRIDGE_API_AUTH_FAILED_LIMIT` / `BINDERBRIDGE_API_AUTH_FAILED_WINDOW_SECONDS`: failed bearer-token authentication attempts per IP, default `30` per `300` seconds
 - `BINDERBRIDGE_API_HEALTH_LIMIT` / `BINDERBRIDGE_API_HEALTH_WINDOW_SECONDS`: public `/api/v1/health` requests per IP, default `120` per `60` seconds
-- `BINDERBRIDGE_TRUST_PROXY_HEADERS`: trust the first `X-Forwarded-For` address for rate limits and moderation signals, default `false`. Enable this only when BinderBridge cannot be reached directly and a trusted reverse proxy replaces client-supplied forwarding headers.
+- `BINDERBRIDGE_TRUST_PROXY_HEADERS`: use the address supplied by the trusted reverse proxy for rate limits and moderation signals, default `false`. Enable this only when BinderBridge is reachable exclusively through a proxy that replaces client-supplied forwarding headers.
 - `BINDERBRIDGE_SESSION_COOKIE_SECURE`: force the browser session cookie to use `Secure`, default `false`. BinderBridge enables `Secure` automatically when `BINDERBRIDGE_PUBLIC_BASE_URL` uses HTTPS; leave this disabled for direct local HTTP testing.
 - `BINDERBRIDGE_API_READ_LIMIT` / `BINDERBRIDGE_API_READ_WINDOW_SECONDS`: authenticated API read requests per user, default `600` per `60` seconds
 - `BINDERBRIDGE_API_WRITE_LIMIT` / `BINDERBRIDGE_API_WRITE_WINDOW_SECONDS`: authenticated API write requests per user, default `120` per `60` seconds

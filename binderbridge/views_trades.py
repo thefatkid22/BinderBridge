@@ -790,7 +790,7 @@ def render_trade_recommendation_card(recommendation):
     price = trade_item_price_usd(item)
     source = trade_item_price_source(item)
     value_line = f'<span>{e(money(recommendation["value_cents"]))} value</span>' if recommendation["value_cents"] else '<span>Unpriced</span>'
-    scryfall_link = f'<a href="{e(row_value(item, "scryfall_uri", ""))}" target="_blank" rel="noreferrer">Scryfall</a>' if row_value(item, "scryfall_uri", "") else ""
+    scryfall_link = render_scryfall_link(row_value(item, "scryfall_uri", ""))
     return f"""
     <article class="trade-recommendation-card">
         <div>

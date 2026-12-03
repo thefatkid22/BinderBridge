@@ -3,13 +3,13 @@
 import csv
 import html
 import io
-import ipaddress
 import json
 import re
-import socket
 from urllib.error import HTTPError, URLError
 from urllib.parse import parse_qsl, urlencode, urlparse
-from urllib.request import HTTPRedirectHandler, Request, build_opener
+from urllib.request import HTTPRedirectHandler, Request
+
+from binderbridge.public_http import build_public_http_opener, public_http_host_is_blocked
 
 
 DECK_IMPORT_MAIN_SECTION = "main"
@@ -511,28 +511,7 @@ def deck_text_from_html(html_text):
 
 
 def deck_import_host_is_blocked(host, resolve=False):
-    host = str(host or "").strip().strip("[]").lower()
-    if not host or host in {"localhost", "0.0.0.0"} or host.endswith((".localhost", ".local")):
-        return True
-    addresses = []
-    try:
-        addresses.append(ipaddress.ip_address(host.split("%", 1)[0]))
-    except ValueError:
-        if not resolve:
-            return False
-        try:
-            resolved = socket.getaddrinfo(host, None, type=socket.SOCK_STREAM)
-        except OSError as exc:
-            raise ValueError("Deck URL host could not be resolved.") from exc
-        for item in resolved:
-            address_text = str(item[4][0]).split("%", 1)[0]
-            try:
-                addresses.append(ipaddress.ip_address(address_text))
-            except ValueError:
-                continue
-        if not addresses:
-            raise ValueError("Deck URL host did not resolve to an IP address.")
-    return any(not address.is_global for address in addresses)
+    return public_http_host_is_blocked(host, resolve=resolve)
 
 
 def validate_deck_import_url(source_url, resolve=False):
@@ -550,7 +529,7 @@ def validate_deck_import_url(source_url, resolve=False):
 
 class SafeDeckImportRedirectHandler(HTTPRedirectHandler):
     def redirect_request(self, req, fp, code, msg, headers, newurl):
-        validate_deck_import_url(newurl, resolve=True)
+        validate_deck_import_url(newurl)
         return super().redirect_request(req, fp, code, msg, headers, newurl)
 
 
@@ -582,13 +561,13 @@ def deck_import_candidate_urls(source_url):
 
 
 def fetch_deck_import_url(source_url):
-    validate_deck_import_url(source_url, resolve=True)
+    validate_deck_import_url(source_url)
     request = Request(
         source_url,
         headers={"User-Agent": SCRYFALL_USER_AGENT, "Accept": DECK_IMPORT_ACCEPT},
     )
     try:
-        opener = build_opener(SafeDeckImportRedirectHandler())
+        opener = build_public_http_opener(SafeDeckImportRedirectHandler())
         with opener.open(request, timeout=15) as response:
             content = response.read(DECK_IMPORT_MAX_BYTES + 1)
             content_type = response.headers.get("Content-Type", "")

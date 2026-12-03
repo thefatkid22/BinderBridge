@@ -74,7 +74,8 @@ def admin_issue_user_password_recovery(admin_user_id, target_user_id, admin_pass
     actor = require_user_management(admin_user_id, target, CAP_MANAGE_USERS)
     if not verify_password(admin_password, actor["password_hash"]):
         raise ValueError("Your current password is incorrect.")
-    delivery_method = "email" if email_delivery_configured() and row_value(target, "email", "") else "manual"
+    base_url = password_recovery_origin(base_url)
+    delivery_method = "email" if base_url and email_delivery_configured() and row_value(target, "email", "") else "manual"
     result = create_password_reset_token(
         target_user_id,
         base_url,
